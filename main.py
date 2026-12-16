@@ -98,6 +98,11 @@ def wants_buy(state, mint):
     p = price(curve)
     if p0 <= 0 or p <= 0 or not (1.3 <= p / p0 <= 7.0):
         return False
+    # A coin that has drifted for hours without completing is usually
+    # distribution, not momentum; only the behind-pace bar still takes it.
+    if curve.created_slot is not None and state.slot - curve.created_slot > 20_000 \
+            and min_trades >= 20:
+        return False
     hist = flow.get(mint, [])
     buy_sol = sum(a for is_buy, a in hist if is_buy)
     sell_sol = sum(a for is_buy, a in hist if not is_buy)
@@ -164,7 +169,10 @@ def on_batch(state, batch):
     for mint in candidates:
         if len(orders) >= max_orders or slots <= 0:
             break
-        amount = min(state.max_buy_lamports(mint), STAKE)
+        # Deeper real reserves earn a larger stake: the size cap is 1% of
+        # reserves, so depth is what lets a winner actually move PnL.
+        deep = state.curves[mint].real_quote_reserves >= 8 * SOL
+        amount = min(state.max_buy_lamports(mint), STAKE * 3 // 2 if deep else STAKE)
         if amount < MIN_BUY or free < amount + tx:
             continue
         orders.append({"side": "buy", "mint": mint,
